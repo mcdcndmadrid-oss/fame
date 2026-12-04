@@ -76,6 +76,23 @@ export async function borrarPlato(id) {
   escribir(deleteDoc(doc(db, "platos", id)));
 }
 
+// --- Fotos de recetas ---
+// Van aparte de la receta (una por documento, reducidas a ~1000 px) para que
+// listar las recetas no descargue todas las imágenes.
+
+export async function obtenerFoto(platoId) {
+  const snap = await getDoc(doc(db, "fotos", platoId));
+  return snap.exists() ? snap.data().imagen || null : null;
+}
+
+export async function guardarFoto(platoId, imagen) {
+  escribir(setDoc(doc(db, "fotos", platoId), { imagen }));
+}
+
+export async function borrarFoto(platoId) {
+  escribir(deleteDoc(doc(db, "fotos", platoId)));
+}
+
 // --- Configuración / restricciones ---
 
 const CONFIG_DOC = doc(db, "config", "restricciones");

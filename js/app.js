@@ -14,6 +14,9 @@ import {
   borrarItemInventario,
   listarAlimentos,
   guardarAlimento,
+  obtenerFoto,
+  guardarFoto,
+  borrarFoto,
   obtenerListaCompra,
   guardarListaCompra,
 } from "./db.js";
@@ -38,7 +41,7 @@ import {
   categorizarPostre,
 } from "./escolar-pdf.js";
 import { SECCIONES, agruparCompra, formatearCantidades, seccionPorNombre } from "./compra.js";
-import { desdeSchemaOrg, desdeTexto } from "./recetas.js";
+import { desdeSchemaOrg, desdeTexto, parsearIngredienteTexto } from "./recetas.js";
 import { RECETAS_PROXY_URL } from "./recetas-config.js";
 import {
   almacenDeCodigoPostal,
@@ -116,6 +119,9 @@ let agruparInventario = (() => {
   try { return localStorage.getItem("fame-agrupar-inventario") || "ubicacion"; } catch (e) { return "ubicacion"; }
 })();
 let html5QrScanner = null;
+// Tablet en horizontal (p. ej. la del kiosko, ~1100×680): mismo criterio que
+// el bloque "Tablet apaisada" de style.css.
+const TABLET_APAISADA = matchMedia("(orientation: landscape) and (min-width: 900px) and (max-width: 1400px) and (max-height: 820px)");
 let compraSemanaId = null;
 let compraUsos = [];
 let compraDoc = { marcados: {}, extras: [] };
@@ -170,6 +176,84 @@ function idsDeComida(comida) {
 // Formatos antiguos de una comida: un id suelto o una lista de ids. Cada
 // plato se coloca en el hueco de su curso (1º, 2º o postre); si ya está
 // ocupado, en el primero libre.
+// ---------- variaciones de una receta ----------
+//
+// Una receta con variaciones ("Arroz blanco" → "con pollo", "con atún") se usa
+// en el menú como varias: cada una se guarda con el id "receta~variación".
+// Las recetas que se agruparon como variaciones de otra guardan su id antiguo
+// en "alias" de la receta base, para que los menús ya guardados sigan valiendo.
+const SEP_VARIANTE = "~";
+
+function nombreConVariante(base, v) {
+  return `${base.nombre} ${v.nombre}`.replace(/\s+/g, " ").trim();
+}
+
+function platoConVariante(base, v) {
+  return {
+    ...base,
+    id: base.id + SEP_VARIANTE + v.id,
+    base: base.id,
+    varianteNombre: v.nombre,
+    nombre: nombreConVariante(base, v),
+    categoria: v.categoria || base.categoria,
+    curso: cursoDePlato(base),
+    ingredientes: [...(base.ingredientes || []), ...(v.ingredientes || [])],
+    notaVariante: v.nota || "",
+    variantes: undefined,
+  };
+}
+
+// La receta (o la variación) que corresponde a un id guardado en un menú.
+function platoDeId(id) {
+  if (!id) return null;
+  const [baseId, varId] = String(id).split(SEP_VARIANTE);
+  const base = platosCache.find((p) => p.id === baseId);
+  if (!base) {
+    const destino = platosCache.find((p) => p.alias?.[id]);
+    return destino ? platoDeId(destino.id + SEP_VARIANTE + destino.alias[id]) : null;
+  }
+  if (!varId && base.alias?.[id] && base.variantes?.length) return platoDeId(base.id + SEP_VARIANTE + base.alias[id]);
+  if (!varId) return base;
+  const v = (base.variantes || []).find((x) => x.id === varId);
+  return v ? platoConVariante(base, v) : base;
+}
+
+// Lo que se puede poner en el menú: cada variación como una receta y las
+// recetas sin variaciones tal cual.
+function platosParaMenu() {
+  return platosCache.flatMap((p) => (p.variantes?.length ? p.variantes.map((v) => platoConVariante(p, v)) : [p]));
+}
+
+function nuevoIdVariante() {
+  return Math.random().toString(36).slice(2, 8);
+}
+
+// ---------- fotos de recetas ----------
+
+const fotosCache = new Map(); // id de receta -> promesa con la imagen (data URL) o null
+
+function fotoHTML(plato, clase) {
+  if (!plato) return "";
+  const id = plato.base || plato.id;
+  if (plato.fotoPropia) return `<img class="${clase}" data-foto-plato="${escapeHTML(id)}" alt="" />`;
+  if (plato.fotoUrl) return `<img class="${clase}" src="${escapeHTML(plato.fotoUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />`;
+  return "";
+}
+
+function fotoDeReceta(id) {
+  if (!fotosCache.has(id)) fotosCache.set(id, obtenerFoto(id).catch(() => null));
+  return fotosCache.get(id);
+}
+
+// Rellena las fotos propias de un trozo de página (se descargan al verse).
+async function cargarFotos(contenedor) {
+  for (const img of contenedor.querySelectorAll("img[data-foto-plato]:not([src])")) {
+    const datos = await fotoDeReceta(img.dataset.fotoPlato);
+    if (datos) img.src = datos;
+    else img.remove();
+  }
+}
+
 function normalizarComida(valor) {
   const out = comidaVacia();
   if (!valor) return out;
@@ -178,7 +262,7 @@ function normalizarComida(valor) {
     return out;
   }
   for (const id of Array.isArray(valor) ? valor : [valor]) {
-    const curso = cursoDePlato(platosCache.find((p) => p.id === id));
+    const curso = cursoDePlato(platoDeId(id));
     const hueco = out[curso] == null ? curso : CURSOS.find((c) => out[c] == null);
     if (hueco) out[hueco] = id;
   }
@@ -494,8 +578,9 @@ function bloqueColeHTML(datosDia) {
 function opcionesPlatoParaCurso(curso) {
   const orden = (a, b) => a.nombre.localeCompare(b.nombre, "es");
   const opcion = (p) => `<option value="${p.id}">${CATEGORIA_ICONO[p.categoria] || ""} ${escapeHTML(p.nombre)}</option>`;
-  const delCurso = platosCache.filter((p) => cursoDePlato(p) === curso).sort(orden);
-  const otros = platosCache.filter((p) => cursoDePlato(p) !== curso).sort(orden);
+  const todos = platosParaMenu();
+  const delCurso = todos.filter((p) => cursoDePlato(p) === curso).sort(orden);
+  const otros = todos.filter((p) => cursoDePlato(p) !== curso).sort(orden);
   return `<option value="">+ Elegir…</option>${delCurso.map(opcion).join("")}${otros.length ? `<optgroup label="Otros platos">${otros.map(opcion).join("")}</optgroup>` : ""}`;
 }
 
@@ -512,10 +597,10 @@ function bloqueCasaHTML(dia, comida, datosComida, editable) {
   const lineas = CURSOS.filter((c) => estructura[c] || datosComida?.[c]).map((curso) => {
     const id = datosComida?.[curso];
     if (id) {
-      const plato = platosCache.find((p) => p.id === id);
+      const plato = platoDeId(id);
       const botones = editable
-        ? `<button type="button" class="btn-regenerar-plato" ${datosAttr(curso)} title="Otra receta (cumpliendo las reglas)" aria-label="Otra receta">${icono("recargar")}</button>` +
-          `<button type="button" class="btn-quitar-plato" ${datosAttr(curso)} title="Quitar">×</button>`
+        ? `<span class="plato-botones"><button type="button" class="btn-regenerar-plato" ${datosAttr(curso)} title="Otra receta (cumpliendo las reglas)" aria-label="Otra receta">${icono("recargar")}</button>` +
+          `<button type="button" class="btn-quitar-plato" ${datosAttr(curso)} title="Quitar">×</button></span>`
         : "";
       return lineaPlatoHTML(curso, nombreConIcono(plato?.categoria, plato ? plato.nombre : "(plato borrado)") + (plato?.revisar ? AVISO_REVISAR_CORTO : ""), botones);
     }
@@ -561,14 +646,17 @@ async function renderHoy() {
   const flagsHoy = restriccionesCache?.diasEspeciales?.[diaKey] || { comida: true, cena: true };
   const recetas = COMIDAS.filter((c) => flagsHoy[c]).flatMap((comida) =>
     CURSOS.filter((curso) => diaMenu?.[comida]?.[curso]).map((curso) =>
-      renderRecetaBloque(comida, platosCache.find((p) => p.id === diaMenu[comida][curso]), curso)
+      renderRecetaBloque(comida, platoDeId(diaMenu[comida][curso]), curso)
     )
   );
 
   const sinNada = recetas.length === 0;
-  el.innerHTML = cabecera + bloques + (sinNada
+  el.innerHTML = `<div class="hoy-izq">${cabecera}${bloques}</div><div class="hoy-recetas">${sinNada
     ? `<div class="empty-state"><span class="empty-icono">${icono("calendario")}</span><p>No hay menú de casa generado para hoy. Ve a "Menú" para generarlo.</p></div>`
-    : `<h3 class="hoy-recetas-titulo">Recetas de hoy</h3>${recetas.join("")}`);
+    : `<h3 class="hoy-recetas-titulo">Recetas de hoy</h3>${recetas.join("")}`}</div>`;
+  // En la tablet apaisada la receta se lee al lado: la primera ya abierta.
+  if (TABLET_APAISADA.matches) el.querySelector(".receta-card")?.setAttribute("open", "");
+  cargarFotos(el);
 }
 
 // Aviso de las recetas marcadas como "Necesita revisión".
@@ -583,7 +671,7 @@ function renderRecetaBloque(comida, plato, curso) {
   const ingredientes = (plato.ingredientes || []).map((i) => `<li>${escapeHTML(formatearIngrediente(i))}</li>`).join("");
   const pasos = (plato.pasos || []).map((p) => `<li>${escapeHTML(p)}</li>`).join("");
   return `
-    <details class="receta-card">
+    <details class="receta-card" name="receta-hoy">
       <summary>
         <div class="receta-resumen">
           <p class="comida-label">${etiqueta}</p>
@@ -592,8 +680,10 @@ function renderRecetaBloque(comida, plato, curso) {
       </summary>
       <div class="receta-cuerpo">
         ${plato.revisar ? AVISO_REVISAR : ""}
+        ${fotoHTML(plato, "receta-foto")}
         ${ingredientes ? `<h4>Ingredientes</h4><ul class="ingredientes-chips">${ingredientes}</ul>` : ""}
         ${pasos ? `<h4>Preparación</h4><ol class="receta-pasos">${pasos}</ol>` : ""}
+        ${plato.notaVariante ? `<p class="nota-variante"><strong>${escapeHTML(plato.varianteNombre)}:</strong> ${escapeHTML(plato.notaVariante)}</p>` : ""}
         ${!ingredientes && !pasos ? `<p class="hint">Este plato aún no tiene receta.</p>` : ""}
         ${plato.fuente ? `<p><a href="${escapeHTML(plato.fuente)}" target="_blank" rel="noopener">Ver receta original ↗</a></p>` : ""}
       </div>
@@ -676,6 +766,9 @@ function initFormPlato() {
 
   document.getElementById("btn-add-ingrediente").addEventListener("click", () => crearFilaIngrediente());
   document.getElementById("btn-add-paso").addEventListener("click", () => crearFilaDinamica("pasos-list"));
+  document.getElementById("btn-add-variante").addEventListener("click", () => crearFilaVariante());
+  initFotoReceta();
+  initAgrupar();
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -693,8 +786,18 @@ function initFormPlato() {
       revisar: document.getElementById("plato-revisar").checked,
       ingredientes,
       pasos: leerPasos(),
+      variantes: await leerVariantes(),
+      fotoUrl: fotoNueva ? "" : document.getElementById("plato-foto-url").value,
+      fotoPropia: fotoNueva === "quitar" ? false : Boolean(fotoNueva) || document.getElementById("plato-foto-propia").value === "1",
     };
-    await guardarPlato(plato);
+    const idGuardado = await guardarPlato(plato);
+    if (fotoNueva === "quitar") {
+      borrarFoto(idGuardado);
+      fotosCache.delete(idGuardado);
+    } else if (fotoNueva) {
+      guardarFoto(idGuardado, fotoNueva);
+      fotosCache.set(idGuardado, Promise.resolve(fotoNueva));
+    }
     cerrarPanel("panel-plato");
     platosCache = await listarPlatos();
     renderPlatosList();
@@ -717,12 +820,207 @@ function initFormPlato() {
   resetPasos();
 }
 
+// ---------- formulario de receta: variaciones ----------
+
+const SEPARA_INGREDIENTES = /\s*[;\n]\s*|,\s+(?=\D)/;
+
+function ingredienteATexto(ing) {
+  const { nombre, cantidad, unidad } = normalizarIngrediente(ing);
+  return [cantidad, unidad, nombre].filter((x) => x != null && x !== "").join(" ");
+}
+
+function crearFilaVariante(v = {}) {
+  const contenedor = document.getElementById("variantes-list");
+  const fila = document.createElement("div");
+  fila.className = "variante-row";
+  fila.dataset.id = v.id || nuevoIdVariante();
+  const categorias = document.getElementById("plato-categoria").innerHTML.replace(/<option value="">[^<]*<\/option>/, '<option value="">Misma categoría</option>');
+  fila.innerHTML = `
+    <div class="variante-fila">
+      <input type="text" class="var-nombre" placeholder="Variación (ej. con pollo)" />
+      <select class="var-categoria" title="Categoría de esta variación">${categorias}</select>
+      <button type="button" class="btn-remove-row" title="Quitar variación">×</button>
+    </div>
+    <input type="text" class="var-ingredientes" placeholder="Ingredientes que añade (ej. 300 g de pollo, 1 pimiento)" />
+    <input type="text" class="var-nota" placeholder="Nota para cocinarla (opcional)" />
+  `;
+  fila.querySelector(".var-nombre").value = v.nombre || "";
+  fila.querySelector(".var-categoria").value = v.categoria || "";
+  fila.querySelector(".var-ingredientes").value = (v.ingredientes || []).map(ingredienteATexto).join(", ");
+  fila.querySelector(".var-nota").value = v.nota || "";
+  fila.querySelector(".btn-remove-row").addEventListener("click", () => fila.remove());
+  contenedor.appendChild(fila);
+}
+
+function resetVariantes(variantes = []) {
+  document.getElementById("variantes-list").innerHTML = "";
+  variantes.forEach(crearFilaVariante);
+}
+
+async function leerVariantes() {
+  const variantes = [];
+  for (const fila of document.querySelectorAll("#variantes-list .variante-row")) {
+    const nombre = fila.querySelector(".var-nombre").value.trim();
+    if (!nombre) continue;
+    const ingredientes = [];
+    for (const trozo of fila.querySelector(".var-ingredientes").value.split(SEPARA_INGREDIENTES).map((s) => s.trim()).filter(Boolean)) {
+      const ing = parsearIngredienteTexto(trozo);
+      if (!ing?.nombre) continue;
+      const alimento = await resolverAlimento(ing.nombre);
+      ingredientes.push({ alimentoId: alimento.id, nombre: alimento.nombre, cantidad: ing.cantidad ?? null, unidad: ing.unidad || "" });
+    }
+    variantes.push({
+      id: fila.dataset.id,
+      nombre,
+      categoria: fila.querySelector(".var-categoria").value,
+      ingredientes,
+      nota: fila.querySelector(".var-nota").value.trim(),
+    });
+  }
+  return variantes;
+}
+
+// ---------- formulario de receta: foto ----------
+
+let fotoNueva = null; // null = sin cambios, "quitar" o la nueva imagen (data URL)
+
+function mostrarFotoFormulario(plato) {
+  fotoNueva = null;
+  const preview = document.getElementById("plato-foto-preview");
+  document.getElementById("plato-foto-url").value = plato?.fotoUrl || "";
+  document.getElementById("plato-foto-propia").value = plato?.fotoPropia ? "1" : "";
+  preview.hidden = true;
+  preview.removeAttribute("src");
+  document.getElementById("btn-plato-foto-quitar").hidden = !(plato?.fotoPropia || plato?.fotoUrl);
+  if (plato?.fotoPropia) {
+    fotoDeReceta(plato.id).then((datos) => {
+      if (datos && document.getElementById("plato-id").value === plato.id) {
+        preview.src = datos;
+        preview.hidden = false;
+      }
+    });
+  } else if (plato?.fotoUrl) {
+    preview.src = plato.fotoUrl;
+    preview.hidden = false;
+  }
+}
+
+function initFotoReceta() {
+  const input = document.getElementById("plato-foto-input");
+  const preview = document.getElementById("plato-foto-preview");
+  document.getElementById("btn-plato-foto").addEventListener("click", () => {
+    input.value = "";
+    input.click();
+  });
+  input.addEventListener("change", async () => {
+    if (!input.files?.[0]) return;
+    try {
+      fotoNueva = "data:image/jpeg;base64," + (await fotoEnBase64(input.files[0], 1000));
+      preview.src = fotoNueva;
+      preview.hidden = false;
+      document.getElementById("btn-plato-foto-quitar").hidden = false;
+    } catch (e) {
+      showToast(`No se ha podido usar esa foto: ${e.message}`, "error");
+    }
+  });
+  document.getElementById("btn-plato-foto-quitar").addEventListener("click", () => {
+    fotoNueva = "quitar";
+    preview.hidden = true;
+    preview.removeAttribute("src");
+    document.getElementById("plato-foto-url").value = "";
+    document.getElementById("btn-plato-foto-quitar").hidden = true;
+  });
+}
+
+// ---------- agrupar recetas parecidas como variaciones ----------
+
+const sinAcentosMin = (s) => (s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+
+// Recetas sin variaciones cuyo nombre es "X con Y" y comparten la X (y el tipo de plato).
+function gruposParecidos() {
+  const grupos = new Map();
+  for (const p of platosCache) {
+    if (p.variantes?.length) continue;
+    const m = (p.nombre || "").match(/^(.+?)\s+(con\s+.+)$/i);
+    if (!m) continue;
+    const clave = `${sinAcentosMin(m[1])}|${cursoDePlato(p)}`;
+    if (!grupos.has(clave)) grupos.set(clave, { base: m[1].trim(), platos: [] });
+    grupos.get(clave).platos.push({ plato: p, resto: m[2].trim() });
+  }
+  return [...grupos.values()].filter((g) => g.platos.length >= 2);
+}
+
+function initAgrupar() {
+  const modal = document.getElementById("agrupar-modal");
+  let grupos = [];
+  document.getElementById("btn-agrupar-recetas").addEventListener("click", () => {
+    grupos = gruposParecidos();
+    if (!grupos.length) {
+      showToast("No hay recetas parecidas para agrupar (se buscan nombres como «Arroz con pollo» y «Arroz con atún»).", "info");
+      return;
+    }
+    document.getElementById("agrupar-lista").innerHTML = grupos
+      .map(
+        (g, i) => `
+        <label class="agrupar-grupo">
+          <input type="checkbox" data-grupo="${i}" checked />
+          <span><strong>${escapeHTML(g.base)}</strong>
+            <span class="hint">${g.platos.map((x) => escapeHTML(x.resto)).join(" · ")}</span></span>
+        </label>`
+      )
+      .join("");
+    modal.hidden = false;
+  });
+  document.getElementById("agrupar-cancelar").addEventListener("click", () => (modal.hidden = true));
+  document.getElementById("agrupar-aplicar").addEventListener("click", async () => {
+    const elegidos = [...modal.querySelectorAll("[data-grupo]:checked")].map((c) => grupos[Number(c.dataset.grupo)]);
+    modal.hidden = true;
+    for (const g of elegidos) await agruparComoVariaciones(g);
+    if (!elegidos.length) return;
+    platosCache = await listarPlatos();
+    renderPlatosList();
+    showToast(`Agrupadas ${elegidos.length} ${elegidos.length === 1 ? "receta" : "recetas"}. Revisa los ingredientes comunes y los pasos.`, "success");
+  });
+}
+
+async function agruparComoVariaciones(grupo) {
+  const clave = (ing) => sinAcentosMin(normalizarIngrediente(ing).nombre);
+  const [primera, ...resto] = grupo.platos.map((x) => x.plato);
+  const comunes = new Set((primera.ingredientes || []).map(clave).filter((k) => grupo.platos.every((x) => (x.plato.ingredientes || []).some((i) => clave(i) === k))));
+  const alias = {};
+  const variantes = grupo.platos.map(({ plato, resto: nombre }) => {
+    const id = nuevoIdVariante();
+    alias[plato.id] = id;
+    return {
+      id,
+      nombre,
+      categoria: plato.categoria,
+      ingredientes: (plato.ingredientes || []).filter((i) => !comunes.has(clave(i))),
+      nota: "",
+    };
+  });
+  await guardarPlato({
+    id: primera.id,
+    nombre: grupo.base,
+    ingredientes: (primera.ingredientes || []).filter((i) => comunes.has(clave(i))),
+    variantes,
+    alias: { ...(primera.alias || {}), ...alias },
+    revisar: true,
+  });
+  for (const p of resto) {
+    await borrarPlato(p.id);
+    if (p.fotoPropia) borrarFoto(p.id);
+  }
+}
+
 function resetFormPlato() {
   document.getElementById("form-plato").reset();
   document.getElementById("plato-id").value = "";
   document.getElementById("plato-fuente").value = "";
   document.getElementById("plato-favorito").checked = false;
   document.getElementById("plato-revisar").checked = false;
+  resetVariantes();
+  mostrarFotoFormulario(null);
   document.getElementById("plato-curso").dataset.manual = "";
   document.getElementById("btn-cancelar-edicion").hidden = true;
   resetIngredientes();
@@ -750,7 +1048,8 @@ function renderPlatosList() {
 
   const filtrados = platosCache.filter((p) => {
     const coincideTexto = !texto || p.nombre.toLowerCase().includes(texto);
-    const coincideCategoria = !filtroCategoriaActiva || p.categoria === filtroCategoriaActiva;
+    const coincideCategoria =
+      !filtroCategoriaActiva || p.categoria === filtroCategoriaActiva || (p.variantes || []).some((v) => v.categoria === filtroCategoriaActiva);
     return coincideTexto && coincideCategoria;
   });
 
@@ -773,10 +1072,12 @@ function renderPlatosList() {
     for (const plato of items) {
       const li = document.createElement("li");
       const sinReceta = !(plato.ingredientes || []).length && !(plato.pasos || []).length;
+      const nVariantes = (plato.variantes || []).length;
       li.innerHTML = `
+        ${fotoHTML(plato, "plato-miniatura")}
         <button type="button" class="plato-abrir" title="Ver receta">
           <strong>${escapeHTML(plato.nombre)}</strong>
-          <span class="plato-meta hint">${CURSO_NOMBRE[cursoDePlato(plato)]} · ${TIEMPO_LABEL[plato.tiempoPrep] || TIEMPO_LABEL.normal}${sinReceta ? " · sin receta" : ""}${plato.revisar ? AVISO_REVISAR_CORTO : ""}</span>
+          <span class="plato-meta hint">${CURSO_NOMBRE[cursoDePlato(plato)]} · ${TIEMPO_LABEL[plato.tiempoPrep] || TIEMPO_LABEL.normal}${nVariantes ? ` · ${nVariantes} ${nVariantes === 1 ? "variación" : "variaciones"}` : ""}${sinReceta ? " · sin receta" : ""}${plato.revisar ? AVISO_REVISAR_CORTO : ""}</span>
         </button>
         <div class="plato-actions">
           <button data-action="favorito" class="${plato.favorito ? "fav-activo" : ""}" title="${plato.favorito ? "Quitar de favoritos" : "Marcar como favorito"}">${icono("estrella")}</button>
@@ -795,6 +1096,7 @@ function renderPlatosList() {
         const ok = await confirmDialog(`¿Borrar "${plato.nombre}"?`);
         if (!ok) return;
         await borrarPlato(plato.id);
+        if (plato.fotoPropia) borrarFoto(plato.id);
         platosCache = await listarPlatos();
         renderPlatosList();
         showToast(`"${plato.nombre}" borrado.`, "success");
@@ -803,6 +1105,7 @@ function renderPlatosList() {
     }
     contenedor.appendChild(seccion);
   }
+  cargarFotos(contenedor);
 }
 
 // ---------- receta de un plato (al pulsarlo en la lista) ----------
@@ -815,16 +1118,29 @@ function abrirReceta(plato) {
   const ingredientes = (plato.ingredientes || []).map((i) => `<li>${escapeHTML(formatearIngrediente(i))}</li>`).join("");
   const pasos = (plato.pasos || []).map((p) => `<li>${escapeHTML(p)}</li>`).join("");
   const meta = [categoriaTexto(plato.categoria), CURSO_NOMBRE[cursoDePlato(plato)], TIEMPO_LABEL[plato.tiempoPrep] || TIEMPO_LABEL.normal];
+  const variaciones = (plato.variantes || [])
+    .map((v) => {
+      const extra = (v.ingredientes || []).map(formatearIngrediente).join(", ");
+      return `<li>
+        <strong>${CATEGORIA_ICONO[v.categoria || plato.categoria] || ""} ${escapeHTML(nombreConVariante(plato, v))}</strong>
+        ${extra ? `<div class="hint">Añade: ${escapeHTML(extra)}</div>` : ""}
+        ${v.nota ? `<div class="hint">${escapeHTML(v.nota)}</div>` : ""}
+      </li>`;
+    })
+    .join("");
   document.getElementById("receta-modal-contenido").innerHTML = `
+    ${fotoHTML(plato, "receta-modal-foto")}
     <p class="hint receta-modal-meta">${meta.filter(Boolean).join(" · ")}${plato.favorito ? ` · <span class="fav-activo">${icono("estrella")}</span> Favorito` : ""}</p>
     <h3 id="receta-modal-titulo" class="receta-modal-titulo">${escapeHTML(plato.nombre)}</h3>
     ${plato.revisar ? AVISO_REVISAR : ""}
     ${ingredientes ? `<h4>Ingredientes</h4><ul class="ingredientes-chips">${ingredientes}</ul>` : ""}
     ${pasos ? `<h4>Preparación</h4><ol class="receta-pasos">${pasos}</ol>` : ""}
+    ${variaciones ? `<h4>Variaciones</h4><ul class="variaciones-lista">${variaciones}</ul>` : ""}
     ${!ingredientes && !pasos ? `<p class="hint">Este plato aún no tiene receta. Pulsa «Editar» para añadir los ingredientes y los pasos.</p>` : ""}
     ${plato.fuente ? `<p><a href="${escapeHTML(plato.fuente)}" target="_blank" rel="noopener">Ver receta original ↗</a></p>` : ""}`;
   document.getElementById("receta-modal").hidden = false;
   document.getElementById("receta-modal-cerrar").focus();
+  cargarFotos(document.getElementById("receta-modal-contenido"));
 }
 
 function cerrarReceta() {
@@ -834,6 +1150,7 @@ function cerrarReceta() {
 
 function initReceta() {
   const modal = document.getElementById("receta-modal");
+  document.querySelectorAll(".tab-btn").forEach((b) => b.addEventListener("click", () => !modal.hidden && cerrarReceta()));
   document.getElementById("receta-modal-cerrar").addEventListener("click", cerrarReceta);
   document.getElementById("receta-modal-editar").addEventListener("click", () => {
     const plato = platoEnReceta;
@@ -859,6 +1176,8 @@ function cargarPlatoEnForm(plato) {
   document.getElementById("plato-fuente").value = plato.fuente || "";
   document.getElementById("plato-favorito").checked = !!plato.favorito;
   document.getElementById("plato-revisar").checked = !!plato.revisar;
+  resetVariantes(plato.variantes || []);
+  mostrarFotoFormulario(plato);
   resetIngredientes(plato.ingredientes || []);
   resetPasos(plato.pasos || []);
   document.getElementById("btn-cancelar-edicion").hidden = false;
@@ -1228,7 +1547,7 @@ function gestoReservado(el) {
 }
 
 function initDeslizarPantallas() {
-  const movil = matchMedia("(max-width: 760px)");
+  const movil = { get matches() { return matchMedia("(max-width: 760px)").matches || TABLET_APAISADA.matches; } };
   let inicio = null;
   document.addEventListener("touchstart", (e) => {
     inicio = null;
@@ -1307,6 +1626,9 @@ function renderMenuGrid() {
   // Cada día ocupa 4 celdas (día, cole, comida, cena) tras las 4 de cabecera;
   // se marcan con su día para poder mostrar un solo día en el móvil.
   [...grid.children].slice(4).forEach((celda, i) => (celda.dataset.dia = DIAS[Math.floor(i / 4)]));
+  const hoyISO = toISO(new Date());
+  const diaHoy = DIAS.find((d, i) => semanaId && sumarDias(semanaId, i) === hoyISO);
+  if (diaHoy) grid.querySelectorAll(`[data-dia="${diaHoy}"]`).forEach((celda) => celda.classList.add("es-hoy"));
   renderTiraDias();
 
   grid.querySelectorAll(".btn-regenerar-plato").forEach((btn) => {
@@ -1360,13 +1682,13 @@ async function regenerarHueco(boton, dia, comida, curso) {
     if (!restriccionesCache) restriccionesCache = restriccionesPorDefecto();
     const semanaId = document.getElementById("week-start").value || toISO(mondayOf(new Date()));
     const historial = await historialDePlatos(semanaId, Math.max(8, restriccionesCache.semanasSinRepetir ?? 3));
-    const { platoId, avisos } = regenerarPlato(platosCache, restriccionesCache, leerMenuEscolar(), semanaId, historial, menuActualDias, { dia, comida, curso });
+    const { platoId, avisos } = regenerarPlato(platosParaMenu(), restriccionesCache, leerMenuEscolar(), semanaId, historial, menuActualDias, { dia, comida, curso });
     if (!platoId) {
       showToast("No hay otra receta de ese tipo en el catálogo.", "error");
       return;
     }
     await ponerPlato(dia, comida, curso, platoId);
-    const nombre = platosCache.find((p) => p.id === platoId)?.nombre || "";
+    const nombre = platoDeId(platoId)?.nombre || "";
     if (avisos.length) showToast(`Cambiado por «${nombre}». ${avisos.join(" ")}`, "info");
     else showToast(`Cambiado por «${nombre}».`, "success");
   } finally {
@@ -1380,7 +1702,7 @@ function renderResumenCuotas(dias) {
   for (const dia of DIAS) {
     for (const comida of COMIDAS) {
       for (const id of idsDeComida(dias[dia]?.[comida])) {
-        const plato = platosCache.find((p) => p.id === id);
+        const plato = platoDeId(id);
         if (plato) conteo[plato.categoria] = (conteo[plato.categoria] || 0) + 1;
       }
     }
@@ -1420,7 +1742,10 @@ async function historialDePlatos(semanaId, semanas) {
   menus.forEach((menu, i) => {
     for (const dia of DIAS) {
       for (const comida of COMIDAS) {
-        for (const id of idsDeComida(menu?.dias?.[dia]?.[comida])) if (!(id in hace)) hace[id] = i + 1;
+        for (const idGuardado of idsDeComida(menu?.dias?.[dia]?.[comida])) {
+          const id = platoDeId(idGuardado)?.id || idGuardado; // recetas agrupadas: su id actual
+          if (!(id in hace)) hace[id] = i + 1;
+        }
       }
     }
   });
@@ -1441,7 +1766,7 @@ function initGenerarMenu() {
 
     const menuEscolar = leerMenuEscolar();
     const historial = await historialDePlatos(semanaId, Math.max(8, restriccionesCache.semanasSinRepetir ?? 3));
-    const { dias, warnings } = generarMenu(platosCache, restriccionesCache, menuEscolar, semanaId, historial);
+    const { dias, warnings } = generarMenu(platosParaMenu(), restriccionesCache, menuEscolar, semanaId, historial);
     menuActualDias = dias;
     await guardarMenu(semanaId, { dias, menuEscolar });
     renderMenuGrid();
@@ -1690,7 +2015,7 @@ function usosDelMenu(diasMenu) {
   for (const dia of DIAS) {
     for (const comida of COMIDAS) {
       for (const platoId of idsDeComida(diasMenu?.[dia]?.[comida])) {
-        const plato = platosCache.find((p) => p.id === platoId);
+        const plato = platoDeId(platoId);
         if (!plato) continue;
         for (const ingRaw of plato.ingredientes || []) {
           const ing = normalizarIngrediente(ingRaw);
@@ -2186,6 +2511,7 @@ function renderListaCompra() {
     html += `<button type="button" id="btn-modo-compra" class="btn-primary mc-empezar">${icono("carrito")} Modo compra en ${TIENDAS_ONLINE[tiendaOnline].nombre} (${porComprar})</button>`;
   }
 
+  html += `<div class="compra-secciones">`;
   for (const seccion of SECCIONES) {
     const items = entradas
       .filter((e) => e.seccion === seccion.id)
@@ -2213,6 +2539,7 @@ function renderListaCompra() {
     }
     html += `</ul></section>`;
   }
+  html += `</div>`;
   cont.innerHTML = html;
 
   cont.querySelectorAll("li[data-clave]").forEach((li) => {
@@ -2648,6 +2975,7 @@ function rellenarFormularioConReceta(plato) {
   document.getElementById("plato-curso").value = plato.curso;
   document.getElementById("plato-tiempo").value = plato.tiempoPrep;
   document.getElementById("plato-fuente").value = plato.fuente || "";
+  if (plato.fotoUrl) mostrarFotoFormulario({ fotoUrl: plato.fotoUrl });
   resetIngredientes(plato.ingredientes);
   resetPasos(plato.pasos);
   document.getElementById("btn-cancelar-edicion").hidden = false;

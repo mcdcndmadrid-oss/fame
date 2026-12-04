@@ -169,11 +169,13 @@ function crearMotor(platos, restricciones, menuEscolar, historial, diasIniciales
   const categoriaEn = (dia, comida, curso) => porId.get(dias[dia]?.[comida]?.[curso])?.categoria || null;
 
   const usosSemana = {};
+  const usosBase = {}; // por receta base: dos variaciones de la misma receta cuentan como repetición
   const contadorCategoria = {};
   const usosIngrediente = {};
   const nombreIngrediente = {};
   function contar(plato, signo) {
     usosSemana[plato.id] = (usosSemana[plato.id] || 0) + signo;
+    usosBase[plato.base || plato.id] = (usosBase[plato.base || plato.id] || 0) + signo;
     contadorCategoria[plato.categoria] = (contadorCategoria[plato.categoria] || 0) + signo;
     for (const [k, nombre] of ingredientesClave(plato)) {
       usosIngrediente[k] = (usosIngrediente[k] || 0) + signo;
@@ -212,7 +214,7 @@ function crearMotor(platos, restricciones, menuEscolar, historial, diasIniciales
       nombre: "máximo semanal de la categoría",
       cumple: (p) => maxMap[p.categoria] === undefined || (contadorCategoria[p.categoria] || 0) < maxMap[p.categoria],
     },
-    { nombre: "no repetir plato en la misma semana", cumple: (p) => !usosSemana[p.id] },
+    { nombre: "no repetir plato (ni otra variación de la misma receta) en la misma semana", cumple: (p) => !usosBase[p.base || p.id] },
     {
       nombre: `no repetir plato de las últimas ${semanasSinRepetir} semanas`,
       cumple: (p) => hace(p) > semanasSinRepetir,
@@ -359,7 +361,8 @@ function crearMotor(platos, restricciones, menuEscolar, historial, diasIniciales
 
 /**
  * Genera el menú de toda la semana.
- * @param {Array} platos catálogo completo {id, nombre, categoria, curso, tiempoPrep, favorito, ingredientes}
+ * @param {Array} platos catálogo completo {id, nombre, categoria, curso, tiempoPrep, favorito, ingredientes};
+ *   las variaciones de una receta llegan como platos sueltos con "base" = id de la receta
  * @param {Object} restricciones {
  *   reglasCategoria: [{ categoria, minPorSemana, maxPorSemana }],
  *   semanasSinRepetir,

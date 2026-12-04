@@ -133,7 +133,14 @@ function tiempoPrep(minutos) {
   return "largo";
 }
 
-function completarPlato({ nombre, ingredientes, pasos, minutos, fuente }) {
+// Primera imagen de la receta de schema.org (texto, lista u objeto con url).
+function imagenDeReceta(imagen) {
+  const primera = [].concat(imagen || [])[0];
+  const url = typeof primera === "string" ? primera : primera?.url || primera?.contentUrl || "";
+  return /^https?:\/\//.test(url) ? url : "";
+}
+
+function completarPlato({ nombre, ingredientes, pasos, minutos, fuente, fotoUrl }) {
   const categoria = categorizarPlato(nombre) || "otro";
   return {
     nombre,
@@ -143,6 +150,7 @@ function completarPlato({ nombre, ingredientes, pasos, minutos, fuente }) {
     ingredientes: ingredientes.filter(Boolean),
     pasos,
     fuente: fuente || "",
+    fotoUrl: fotoUrl || "",
   };
 }
 
@@ -162,6 +170,7 @@ export function desdeSchemaOrg(receta, url) {
     pasos: pasosDeInstrucciones(receta.recipeInstructions),
     minutos,
     fuente: url,
+    fotoUrl: imagenDeReceta(receta.image),
   });
 }
 
