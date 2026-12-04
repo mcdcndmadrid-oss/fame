@@ -1165,3 +1165,208 @@ details[open] > summary::after { transform: rotate(-135deg); }
   .menu-cabecera { display: flex !important; }
   .menu-bloque { break-inside: avoid; padding: 0.35rem 0.5rem; box-shadow: none; }
 }
+
+/* Botones de cada plato del menú (regenerar y quitar) */
+.plato-botones { display: flex; align-items: center; gap: 0.2rem; flex-shrink: 0; }
+.menu-dia.es-hoy .menu-dia-nombre { color: var(--accent); }
+
+/* ---------- Fotos de recetas ---------- */
+.plato-miniatura { width: 2.8rem; height: 2.8rem; border-radius: 10px; object-fit: cover; flex-shrink: 0; background: var(--card-2); }
+.receta-modal-foto { display: block; width: 100%; max-height: 14rem; object-fit: cover; border-radius: var(--radius-sm); margin-bottom: 0.9rem; background: var(--card-2); }
+.receta-foto { display: block; width: 100%; max-height: 12rem; object-fit: cover; border-radius: var(--radius-sm); margin-top: 0.9rem; background: var(--card-2); }
+.foto-receta-editor { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
+.plato-foto-preview { width: 7rem; height: 5.2rem; object-fit: cover; border-radius: var(--radius-sm); background: var(--card-2); }
+.foto-receta-botones { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+
+/* ---------- Variaciones de recetas ---------- */
+.variantes-list { display: flex; flex-direction: column; gap: 0.6rem; }
+.variante-row { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card-2); }
+.variante-fila { display: flex; gap: 0.4rem; align-items: center; }
+.variante-fila .var-nombre { flex: 2; min-width: 0; }
+.variante-fila .var-categoria { flex: 1.3; min-width: 0; }
+.variaciones-lista { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.variaciones-lista li { padding: 0.5rem 0.7rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card-2); }
+.nota-variante { margin: 0.9rem 0 0; padding: 0.6rem 0.8rem; border-radius: var(--radius-sm); background: var(--accent-soft); font-size: 0.9rem; }
+.agrupar-card { max-width: 480px; max-height: calc(100dvh - 2rem); overflow-y: auto; }
+.agrupar-lista { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1rem; }
+.agrupar-grupo { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.55rem 0.7rem; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+.agrupar-grupo input { margin-top: 0.2rem; flex-shrink: 0; }
+.agrupar-grupo > span { display: flex; flex-direction: column; gap: 0.1rem; }
+
+/* =========================================================================
+   Tablet apaisada (p. ej. la del kiosko, ~1100×680 como app instalada).
+   Menú lateral en vez de cabecera y pestañas arriba (la altura es lo que
+   escasea), todo el ancho y cada pantalla repartida en columnas.
+   Mismo criterio que TABLET_APAISADA en app.js.
+   ========================================================================= */
+@media screen and (orientation: landscape) and (min-width: 900px) and (max-width: 1400px) and (max-height: 820px) {
+  :root { --rail: 5.6rem; --panel-receta: 44%; }
+
+  /* --- Menú lateral --- */
+  .app-header {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: var(--rail);
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 0.9rem 0 0.9rem;
+    background: var(--card);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-bottom: none;
+    border-right: 1px solid var(--border);
+  }
+  .brand > div { display: none; }
+  .brand-marca { width: 2.6rem; height: 2.6rem; border-radius: 12px; font-size: 1.2rem; }
+  #auth-box { flex-direction: column; gap: 0.4rem; }
+  .user-chip, #btn-instalar { display: none !important; }
+  #btn-login { width: 4.6rem; min-height: 0; padding: 0.5rem 0.3rem; font-size: 0.7rem; line-height: 1.2; white-space: normal; text-align: center; }
+  .tabs {
+    position: fixed;
+    top: 4.4rem;
+    bottom: 7rem;
+    left: 0;
+    z-index: 31;
+    width: var(--rail);
+    max-width: none;
+    margin: 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.35rem;
+    padding: 0 0.45rem;
+    overflow-y: auto;
+  }
+  .tab-btn { flex-direction: column; gap: 0.25rem; padding: 0.55rem 0.15rem; border-radius: 14px; font-size: 0.7rem; }
+  .tab-icon { font-size: 1.4rem; }
+
+  main { margin-left: var(--rail); max-width: none; padding: 0.9rem 1.2rem 1rem; }
+  .tab-panel > h2 { display: none; }
+  #toast-container { left: calc(var(--rail) + 1rem); }
+
+  /* Zonas de toque cómodas para los botones pequeños */
+  .btn-quitar-plato, .btn-regenerar-plato { width: 1.9rem; height: 1.9rem; }
+  .inv-stepper button { width: 2.1rem; height: 2.1rem; }
+  .inv-cantidad { min-width: 3.2rem; }
+  .inv-item .inv-info strong { overflow-wrap: break-word; hyphens: auto; }
+  .inv-item .plato-actions { margin-left: -0.4rem; }
+
+  /* --- Hoy: fecha y comidas a la izquierda, recetas a la derecha --- */
+  #hoy-content { display: grid; grid-template-columns: minmax(17rem, 34%) minmax(0, 1fr); gap: 1.2rem; align-items: start; }
+  .hoy-hero { margin: 0.2rem 0 0.8rem; }
+  .hoy-hero h2 { font-size: 1.6rem; }
+  .hoy-bloques { grid-template-columns: minmax(0, 1fr); gap: 0.55rem; margin-bottom: 0; }
+  .hoy-bloques .menu-bloque { padding: 0.6rem 0.8rem; gap: 0.35rem; }
+  .hoy-recetas { position: sticky; top: 0.9rem; max-height: calc(100dvh - 1.9rem); overflow-y: auto; overscroll-behavior: contain; }
+  .hoy-recetas-titulo { margin-top: 0.3rem; }
+
+  /* --- Menú: controles en una fila y la semana entera con los días en columnas --- */
+  #tab-menu { display: grid; grid-template-columns: minmax(19rem, 24rem) auto auto minmax(0, 1fr); gap: 0.5rem 0.6rem; align-items: center; }
+  #tab-menu > * { margin: 0; }
+  #tab-menu > .semana-nav { grid-row: 1; grid-column: 1; padding: 0.2rem; }
+  #tab-menu > .menu-actions { grid-row: 1; grid-column: 2; flex-wrap: nowrap; }
+  #tab-menu > #menu-escolar-box { grid-row: 1; grid-column: 3; padding: 0.55rem 0.9rem; }
+  #tab-menu > #menu-escolar-box > summary { font-size: 0.85rem; white-space: nowrap; }
+  #tab-menu > #menu-resumen { grid-row: 1; grid-column: 4; }
+  #tab-menu > #menu-avisos { grid-row: 2; grid-column: 1 / -1; }
+  #tab-menu > #menu-escolar-box[open] { grid-row: 3; grid-column: 1 / -1; }
+  #tab-menu > #menu-grid { grid-row: 4; grid-column: 1 / -1; }
+  #tab-menu .menu-actions .btn-primary, #tab-menu .menu-actions .btn-ghost { min-height: 2.4rem; padding: 0 0.9rem; }
+  /* Textos cortos para que quepan las etiquetas de categorías en la misma fila */
+  #btn-imprimir { font-size: 0; width: 2.4rem; padding: 0; }
+  #btn-imprimir .ic { width: 1.1rem; height: 1.1rem; }
+  #tab-menu > #menu-escolar-box > summary { font-size: 0; }
+  #tab-menu > #menu-escolar-box > summary .ic { width: 1.05rem; height: 1.05rem; }
+  #tab-menu > #menu-escolar-box > summary::before { content: "Menú del cole"; order: 1; font-size: 0.85rem; }
+  #tab-menu > #menu-escolar-box > summary::after { order: 2; margin-left: 0.4rem; }
+  #tab-menu > #menu-escolar-box[open] > summary { font-size: 0.85rem; }
+  #tab-menu > #menu-escolar-box[open] > summary::before { content: none; }
+  #tab-menu > #menu-resumen .quota-pill { font-size: 0.75rem; }
+
+  .menu-semana-grid {
+    grid-template-columns: 1.5rem repeat(7, minmax(0, 1fr));
+    grid-template-rows: auto repeat(3, auto);
+    grid-auto-flow: column;
+    gap: 0.4rem;
+    margin-top: 0.2rem;
+  }
+  .menu-cabecera { writing-mode: vertical-rl; transform: rotate(180deg); justify-content: center; padding: 0; font-size: 0.66rem; }
+  .menu-cabecera.cab-cole { color: var(--cole); }
+  .menu-cabecera.cab-comida { color: var(--comida); }
+  .menu-cabecera.cab-cena { color: var(--cena); }
+  .menu-semana-grid .bloque-titulo { display: none; }
+  .menu-dia { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 0.35rem; padding: 0.15rem 0.3rem; border-radius: 10px; }
+  .menu-dia.es-hoy { background: var(--accent-soft); }
+  .menu-dia .select-intercambiar { width: 100%; padding: 0.15rem 0.2rem; font-size: 0.7rem; }
+  .menu-semana-grid .menu-bloque { padding: 0.45rem 0.45rem; gap: 0.3rem; border-radius: 12px; }
+  .menu-semana-grid .menu-bloque.es-hoy { border-color: var(--accent); }
+  .menu-semana-grid .plato-linea { gap: 0.2rem; font-size: 0.78rem; line-height: 1.3; }
+  .menu-semana-grid .plato-curso { display: none; }
+  .menu-semana-grid .plato-icono { margin-right: 0.2rem; }
+  .menu-semana-grid .plato-guarnicion { font-size: 0.7rem; }
+  .menu-semana-grid .plato-botones { flex-direction: column; gap: 0; }
+  .menu-semana-grid .btn-quitar-plato, .menu-semana-grid .btn-regenerar-plato { width: 1.6rem; height: 1.6rem; }
+  .menu-semana-grid .select-add-plato { font-size: 0.72rem; padding: 0.3rem 0.3rem; }
+  .menu-semana-grid .bloque-fuera .hint { font-size: 0.72rem; margin: 0; }
+
+  /* --- Recetas: lista a la izquierda y la receta abierta a la derecha --- */
+  #tab-platos { margin-right: var(--panel-receta); padding-right: 1.2rem; }
+  #tab-platos:not([hidden])::after {
+    content: "Toca una receta para verla aquí.";
+    position: fixed;
+    top: 0.9rem;
+    right: 1.2rem;
+    bottom: 0.9rem;
+    width: calc((100vw - var(--rail)) * 0.44 - 1.2rem);
+    display: grid;
+    place-items: center;
+    border: 2px dashed var(--border);
+    border-radius: var(--radius);
+    color: var(--muted);
+    font-size: 0.9rem;
+    pointer-events: none;
+  }
+  #receta-modal {
+    inset: 0 0 0 auto;
+    width: calc((100vw - var(--rail)) * 0.44 + 1.2rem);
+    z-index: 20;
+    padding: 0.9rem 1.2rem 0.9rem 1.2rem;
+    background: var(--bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    align-items: stretch;
+    justify-content: stretch;
+  }
+  #receta-modal .receta-modal-card { max-width: none; height: 100%; max-height: none; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding-bottom: 1.2rem; }
+  .fab[data-panel="panel-plato"] { right: calc((100vw - var(--rail)) * 0.44 + 2.4rem); }
+
+  /* --- Despensa: Nevera, Congelador y Despensa en columnas --- */
+  #tab-inventario .platos-toolbar .buscador { flex: 1 1 auto; }
+  #lista-inventario:has(> .inv-ubicacion) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+  #lista-inventario:not(:has(> .inv-ubicacion)) { columns: 3; column-gap: 1rem; }
+  #lista-inventario .platos-seccion { break-inside: avoid; }
+  .inv-item { gap: 0.35rem; padding: 0.55rem 0.6rem; }
+
+  /* --- Compra: controles en una fila y las secciones del súper en columnas --- */
+  #tab-compra { display: grid; grid-template-columns: minmax(19rem, 24rem) auto minmax(0, 1fr); gap: 0.6rem 0.8rem; align-items: center; }
+  #tab-compra > * { grid-column: 1 / -1; margin: 0; }
+  #tab-compra > .semana-nav { grid-row: 1; grid-column: 1; padding: 0.2rem; }
+  #tab-compra > .menu-actions { grid-row: 1; grid-column: 2; }
+  #tab-compra > .compra-tienda { grid-row: 1; grid-column: 3; justify-self: end; }
+  #tab-compra > p.hint { display: none; }
+  #form-extra-compra { flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 0.5rem; padding: 0.5rem; }
+  #form-extra-compra #extra-nombre { flex: 1 1 auto; min-width: 0; }
+  #form-extra-compra #extra-cantidad { flex: 0 0 6rem; }
+  #form-extra-compra #extra-unidad { flex: 0 0 8rem; }
+  #form-extra-compra button { flex: 0 0 auto; }
+  .compra-secciones { columns: 3; column-gap: 1rem; }
+  .compra-secciones .compra-seccion { break-inside: avoid; }
+  .compra-resumen, .compra-progreso, .merc-total, .merc-total-nota, .mc-empezar { max-width: 40rem; }
+
+  /* --- Reglas: dos columnas --- */
+  #form-config { display: block; columns: 2; column-gap: 1.6rem; }
+  #form-config > * { break-inside: avoid; margin-bottom: 1.1rem; }
+  #form-config > label { display: flex; flex-direction: column; gap: 0.4rem; }
+
+  /* --- Ventanas: casi todo el alto disponible --- */
+  .modal-card { max-height: calc(100dvh - 2rem); overflow-y: auto; }
+}
