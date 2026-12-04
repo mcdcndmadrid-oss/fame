@@ -186,6 +186,20 @@
         </div>
 
         <label class="checkbox-inline"><input type="checkbox" id="plato-favorito" /> Favorito <span class="hint">(el generador lo prioriza un poco)</span></label>
+        <div class="form-group">
+          <label class="form-group-label">Foto</label>
+          <div class="foto-receta-editor">
+            <img id="plato-foto-preview" class="plato-foto-preview" alt="" hidden />
+            <div class="foto-receta-botones">
+              <button type="button" id="btn-plato-foto" class="btn-ghost btn-small"><svg class="ic"><use href="#i-camara"/></svg> Hacer o elegir foto</button>
+              <button type="button" id="btn-plato-foto-quitar" class="btn-ghost btn-small" hidden>Quitar foto</button>
+            </div>
+            <input type="file" id="plato-foto-input" accept="image/*" hidden />
+            <input type="hidden" id="plato-foto-url" />
+            <input type="hidden" id="plato-foto-propia" />
+          </div>
+        </div>
+
         <label class="checkbox-inline"><input type="checkbox" id="plato-revisar" /> Necesita revisión <span class="hint">(ingredientes o pasos por comprobar; se avisará al cocinarla)</span></label>
 
         <div class="form-group">
@@ -201,6 +215,13 @@
           <button type="button" id="btn-add-paso" class="btn-ghost btn-small"><svg class="ic"><use href="#i-mas"/></svg> Añadir paso</button>
         </div>
 
+        <div class="form-group">
+          <label class="form-group-label">Variaciones</label>
+          <p class="hint">Para recetas que solo cambian en algún ingrediente (arroz blanco con pollo, con atún…). Arriba van los ingredientes y pasos comunes; cada variación añade los suyos y puede tener otra categoría. Al generar el menú, cada variación cuenta como una receta más, pero nunca salen dos de la misma receta en la misma semana. Una receta con variaciones solo sale en el menú a través de ellas.</p>
+          <div id="variantes-list" class="variantes-list"></div>
+          <button type="button" id="btn-add-variante" class="btn-ghost btn-small"><svg class="ic"><use href="#i-mas"/></svg> Añadir variación</button>
+        </div>
+
         <div class="form-actions">
           <button type="submit" class="btn-primary">Guardar receta</button>
           <button type="button" id="btn-cancelar-edicion" class="btn-ghost" hidden>Cancelar edición</button>
@@ -210,6 +231,7 @@
 
       <div class="platos-toolbar">
         <label class="buscador"><svg class="ic"><use href="#i-buscar"/></svg><input type="search" id="filtro-platos" placeholder="Buscar receta…" /></label>
+        <button type="button" id="btn-agrupar-recetas" class="btn-ghost btn-small" title="Juntar recetas como «Arroz con pollo» y «Arroz con atún» en una con variaciones">Agrupar parecidas</button>
       </div>
       <div id="filtro-categoria-chips" class="filtro-chips"></div>
       <div id="lista-platos"></div>
@@ -404,6 +426,18 @@
         <button id="foto-cancelar" class="btn-ghost">Cancelar</button>
         <button id="foto-reintentar" class="btn-ghost" hidden>Reintentar</button>
         <button id="foto-guardar" class="btn-primary" disabled>Añadir a la despensa</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="agrupar-modal" class="modal-overlay" hidden>
+    <div class="modal-card agrupar-card">
+      <h3 class="modal-titulo">Agrupar recetas parecidas</h3>
+      <p class="hint">Estas recetas solo se diferencian en lo que va detrás de «con». Las marcadas se convierten en una receta con variaciones: los ingredientes comunes pasan a la receta base y los pasos se toman de la primera. Quedará marcada como «Necesita revisión» para que lo compruebes. Los menús ya guardados siguen mostrando cada plato.</p>
+      <div id="agrupar-lista" class="agrupar-lista"></div>
+      <div class="modal-actions">
+        <button id="agrupar-cancelar" class="btn-ghost">Cancelar</button>
+        <button id="agrupar-aplicar" class="btn-primary">Agrupar</button>
       </div>
     </div>
   </div>
