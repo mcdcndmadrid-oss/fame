@@ -43,6 +43,10 @@
     <symbol id="i-enlace" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
     <symbol id="i-recargar" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></symbol>
     <symbol id="i-mas" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-compartir" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></symbol>
+    <symbol id="i-altavoz" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="i-micro" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></symbol>
+    <symbol id="i-bombilla" viewBox="0 0 24 24"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z"/></symbol>
     <symbol id="i-cerrar" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
     <symbol id="i-descargar" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
     <symbol id="i-salir" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
@@ -64,6 +68,7 @@
       </div>
     </div>
     <div id="auth-box">
+      <button id="btn-pantalla" class="btn-ghost btn-icono btn-pantalla" type="button" title="Mantener la pantalla encendida" aria-label="Mantener la pantalla encendida" hidden><svg class="ic"><use href="#i-bombilla"/></svg></button>
       <button id="btn-tema" class="btn-ghost btn-icono btn-tema" type="button" title="Cambiar a modo oscuro" aria-label="Cambiar tema"><svg class="ic ic-luna"><use href="#i-luna"/></svg><svg class="ic ic-sol"><use href="#i-hoy"/></svg></button>
       <button id="btn-instalar" class="btn-ghost btn-small" hidden><svg class="ic"><use href="#i-descargar"/></svg> Instalar</button>
       <button id="btn-login" class="btn-primary" hidden>Entrar con Google</button>
@@ -442,10 +447,39 @@
     </div>
   </div>
 
+  <div id="compartir-modal" class="modal-overlay" hidden>
+    <div class="modal-card">
+      <h3 class="modal-titulo">Compartir receta</h3>
+      <div class="compartir-opciones">
+        <a id="compartir-whatsapp" class="btn-primary" href="#" target="_blank" rel="noopener">WhatsApp</a>
+        <a id="compartir-correo" class="btn-ghost" href="#">Correo</a>
+      </div>
+      <div class="modal-actions"><button id="compartir-cerrar" class="btn-ghost">Cancelar</button></div>
+    </div>
+  </div>
+
+  <div id="lector" class="lector" role="region" aria-label="Lectura de la receta" hidden>
+    <div class="lector-cabecera">
+      <span class="lector-titulo"><svg class="ic"><use href="#i-altavoz"/></svg> <span id="lector-titulo"></span></span>
+      <span id="lector-paso" class="hint"></span>
+      <button id="lector-voz" class="btn-ghost btn-icono lector-voz" type="button" title="Control por voz" aria-label="Control por voz" hidden><svg class="ic"><use href="#i-micro"/></svg></button>
+      <button id="lector-cerrar" class="btn-ghost btn-icono" title="Dejar de leer" aria-label="Dejar de leer"><svg class="ic"><use href="#i-cerrar"/></svg></button>
+    </div>
+    <p id="lector-texto" class="lector-texto" aria-live="polite"></p>
+    <p id="lector-oido" class="hint lector-oido" hidden></p>
+    <div class="lector-botones">
+      <button id="lector-anterior" class="btn-ghost"><svg class="ic"><use href="#i-izq"/></svg> Anterior</button>
+      <button id="lector-repetir" class="btn-ghost"><svg class="ic"><use href="#i-recargar"/></svg> Repetir</button>
+      <button id="lector-siguiente" class="btn-primary">Siguiente <svg class="ic"><use href="#i-der"/></svg></button>
+    </div>
+  </div>
+
   <div id="receta-modal" class="modal-overlay" hidden>
     <div class="modal-card receta-modal-card" role="dialog" aria-modal="true" aria-labelledby="receta-modal-titulo">
       <div id="receta-modal-contenido"></div>
       <div class="modal-actions">
+        <button id="receta-modal-leer" class="btn-ghost btn-icono" title="Leer en voz alta" aria-label="Leer en voz alta"><svg class="ic"><use href="#i-altavoz"/></svg></button>
+        <button id="receta-modal-compartir" class="btn-ghost btn-icono" title="Compartir" aria-label="Compartir"><svg class="ic"><use href="#i-compartir"/></svg></button>
         <button id="receta-modal-editar" class="btn-ghost"><svg class="ic"><use href="#i-lapiz"/></svg> Editar</button>
         <button id="receta-modal-cerrar" class="btn-primary">Cerrar</button>
       </div>
