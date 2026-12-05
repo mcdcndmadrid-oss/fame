@@ -240,18 +240,26 @@ function fotoHTML(plato, clase) {
   return "";
 }
 
+// Si la descarga falla no se recuerda el fallo: se reintenta la próxima vez.
 function fotoDeReceta(id) {
-  if (!fotosCache.has(id)) fotosCache.set(id, obtenerFoto(id).catch(() => null));
+  if (!fotosCache.has(id)) {
+    const promesa = obtenerFoto(id).catch(() => null);
+    fotosCache.set(id, promesa);
+    promesa.then((datos) => !datos && fotosCache.get(id) === promesa && fotosCache.delete(id));
+  }
   return fotosCache.get(id);
 }
 
-// Rellena las fotos propias de un trozo de página (se descargan al verse).
+// Rellena las fotos propias de un trozo de página (todas a la vez).
 async function cargarFotos(contenedor) {
-  for (const img of contenedor.querySelectorAll("img[data-foto-plato]:not([src])")) {
-    const datos = await fotoDeReceta(img.dataset.fotoPlato);
-    if (datos) img.src = datos;
-    else img.remove();
-  }
+  await Promise.all(
+    [...contenedor.querySelectorAll("img[data-foto-plato]:not([src])")].map(async (img) => {
+      const id = img.dataset.fotoPlato;
+      const datos = await fotoDeReceta(id);
+      if (!datos) return img.remove();
+      img.src = datos;
+    })
+  );
 }
 
 function normalizarComida(valor) {
@@ -657,6 +665,8 @@ async function renderHoy() {
   // En la tablet apaisada la receta se lee al lado: la primera ya abierta.
   if (TABLET_APAISADA.matches) el.querySelector(".receta-card")?.setAttribute("open", "");
   cargarFotos(el);
+  el.querySelectorAll("[data-leer]").forEach((b) => b.addEventListener("click", () => abrirLector(platoDeId(b.dataset.leer))));
+  el.querySelectorAll("[data-compartir]").forEach((b) => b.addEventListener("click", () => compartirReceta(platoDeId(b.dataset.compartir))));
 }
 
 // Aviso de las recetas marcadas como "Necesita revisión".
@@ -679,13 +689,17 @@ function renderRecetaBloque(comida, plato, curso) {
         </div>
       </summary>
       <div class="receta-cuerpo">
-        ${plato.revisar ? AVISO_REVISAR : ""}
         ${fotoHTML(plato, "receta-foto")}
+        ${plato.revisar ? AVISO_REVISAR : ""}
         ${ingredientes ? `<h4>Ingredientes</h4><ul class="ingredientes-chips">${ingredientes}</ul>` : ""}
         ${pasos ? `<h4>Preparación</h4><ol class="receta-pasos">${pasos}</ol>` : ""}
         ${plato.notaVariante ? `<p class="nota-variante"><strong>${escapeHTML(plato.varianteNombre)}:</strong> ${escapeHTML(plato.notaVariante)}</p>` : ""}
         ${!ingredientes && !pasos ? `<p class="hint">Este plato aún no tiene receta.</p>` : ""}
         ${plato.fuente ? `<p><a href="${escapeHTML(plato.fuente)}" target="_blank" rel="noopener">Ver receta original ↗</a></p>` : ""}
+        <div class="receta-acciones">
+          ${pasos || ingredientes ? `<button type="button" class="btn-ghost btn-small" data-leer="${escapeHTML(plato.id)}">${icono("altavoz")} Leer en voz alta</button>` : ""}
+          <button type="button" class="btn-ghost btn-small" data-compartir="${escapeHTML(plato.id)}">${icono("compartir")} Compartir</button>
+        </div>
       </div>
     </details>
   `;
@@ -1074,7 +1088,6 @@ function renderPlatosList() {
       const sinReceta = !(plato.ingredientes || []).length && !(plato.pasos || []).length;
       const nVariantes = (plato.variantes || []).length;
       li.innerHTML = `
-        ${fotoHTML(plato, "plato-miniatura")}
         <button type="button" class="plato-abrir" title="Ver receta">
           <strong>${escapeHTML(plato.nombre)}</strong>
           <span class="plato-meta hint">${CURSO_NOMBRE[cursoDePlato(plato)]} · ${TIEMPO_LABEL[plato.tiempoPrep] || TIEMPO_LABEL.normal}${nVariantes ? ` · ${nVariantes} ${nVariantes === 1 ? "variación" : "variaciones"}` : ""}${sinReceta ? " · sin receta" : ""}${plato.revisar ? AVISO_REVISAR_CORTO : ""}</span>
@@ -1105,7 +1118,6 @@ function renderPlatosList() {
     }
     contenedor.appendChild(seccion);
   }
-  cargarFotos(contenedor);
 }
 
 // ---------- receta de un plato (al pulsarlo en la lista) ----------
@@ -1139,6 +1151,7 @@ function abrirReceta(plato) {
     ${!ingredientes && !pasos ? `<p class="hint">Este plato aún no tiene receta. Pulsa «Editar» para añadir los ingredientes y los pasos.</p>` : ""}
     ${plato.fuente ? `<p><a href="${escapeHTML(plato.fuente)}" target="_blank" rel="noopener">Ver receta original ↗</a></p>` : ""}`;
   document.getElementById("receta-modal").hidden = false;
+  document.getElementById("receta-modal-leer").hidden = !ingredientes && !pasos;
   document.getElementById("receta-modal-cerrar").focus();
   cargarFotos(document.getElementById("receta-modal-contenido"));
 }
@@ -1152,6 +1165,8 @@ function initReceta() {
   const modal = document.getElementById("receta-modal");
   document.querySelectorAll(".tab-btn").forEach((b) => b.addEventListener("click", () => !modal.hidden && cerrarReceta()));
   document.getElementById("receta-modal-cerrar").addEventListener("click", cerrarReceta);
+  document.getElementById("receta-modal-leer").addEventListener("click", () => platoEnReceta && abrirLector(platoEnReceta));
+  document.getElementById("receta-modal-compartir").addEventListener("click", () => platoEnReceta && compartirReceta(platoEnReceta));
   document.getElementById("receta-modal-editar").addEventListener("click", () => {
     const plato = platoEnReceta;
     cerrarReceta();
@@ -1164,6 +1179,341 @@ function initReceta() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !modal.hidden) cerrarReceta();
   });
+}
+
+// ---------- compartir una receta (WhatsApp, correo…) ----------
+
+function textoReceta(plato) {
+  const lineas = [`*${plato.nombre}*`];
+  const ingredientes = (plato.ingredientes || []).map((i) => `- ${formatearIngrediente(i)}`);
+  if (ingredientes.length) lineas.push("", "Ingredientes:", ...ingredientes);
+  const pasos = (plato.pasos || []).map((p, i) => `${i + 1}. ${p}`);
+  if (pasos.length) lineas.push("", "Preparación:", ...pasos);
+  if (plato.notaVariante) lineas.push("", `${plato.varianteNombre}: ${plato.notaVariante}`);
+  const variaciones = (plato.variantes || []).map((v) => {
+    const extra = (v.ingredientes || []).map(formatearIngrediente).join(", ");
+    return `- ${nombreConVariante(plato, v)}${extra ? ` (añade: ${extra})` : ""}${v.nota ? `. ${v.nota}` : ""}`;
+  });
+  if (variaciones.length) lineas.push("", "Variaciones:", ...variaciones);
+  if (plato.fuente) lineas.push("", `Receta original: ${plato.fuente}`);
+  return lineas.join("\n");
+}
+
+// En el móvil y la tablet abre el menú de compartir del sistema (WhatsApp,
+// Gmail…), con la foto si es propia; si no lo hay, WhatsApp o correo.
+async function compartirReceta(plato) {
+  if (!plato) return;
+  const texto = textoReceta(plato);
+  if (navigator.share) {
+    const datos = { title: plato.nombre, text: texto };
+    if (plato.fotoPropia) {
+      const foto = await fotoDeReceta(plato.base || plato.id);
+      if (foto) {
+        const archivo = new File([await (await fetch(foto)).blob()], `${plato.nombre}.jpg`, { type: "image/jpeg" });
+        if (navigator.canShare?.({ files: [archivo] })) datos.files = [archivo];
+      }
+    }
+    try {
+      await navigator.share(datos);
+    } catch (e) {
+      if (e.name !== "AbortError") showToast(`No se ha podido compartir: ${e.message}`, "error");
+    }
+    return;
+  }
+  document.getElementById("compartir-whatsapp").href = `https://wa.me/?text=${encodeURIComponent(texto)}`;
+  document.getElementById("compartir-correo").href = `mailto:?subject=${encodeURIComponent(plato.nombre)}&body=${encodeURIComponent(texto)}`;
+  document.getElementById("compartir-modal").hidden = false;
+}
+
+function initCompartir() {
+  const modal = document.getElementById("compartir-modal");
+  const cerrar = () => (modal.hidden = true);
+  document.getElementById("compartir-cerrar").addEventListener("click", cerrar);
+  modal.querySelectorAll("a").forEach((a) => a.addEventListener("click", () => setTimeout(cerrar, 300)));
+}
+
+// ---------- leer la receta en voz alta, paso a paso ----------
+//
+// Con «Control por voz» activado, mientras el lector está abierto se escucha
+// entre lectura y lectura (nunca mientras habla, para no oírse a sí mismo) y
+// se obedecen órdenes cortas: siguiente, anterior, repite, ingredientes,
+// paso N, para.
+
+const lector = { pasos: [], i: 0, ingredientes: "", indicePaso: {} };
+
+function pasosParaLeer(plato) {
+  const pasos = [plato.nombre];
+  const indicePaso = {};
+  const ingredientes = (plato.ingredientes || []).map((i) => {
+    const { cantidad, unidad } = normalizarIngrediente(i);
+    const nombre = normalizarIngrediente(i).nombre.toLowerCase();
+    if (cantidad != null && unidad) return `${cantidad} ${unidad} de ${nombre}`;
+    return cantidad != null ? `${cantidad} ${nombre}` : nombre;
+  });
+  const textoIngredientes = ingredientes.length ? `Ingredientes: ${ingredientes.join(", ")}.` : "";
+  if (textoIngredientes) pasos.push(textoIngredientes);
+  (plato.pasos || []).forEach((p, i) => {
+    indicePaso[i + 1] = pasos.length;
+    pasos.push(`Paso ${i + 1}. ${p}`);
+  });
+  if (plato.notaVariante) pasos.push(`Para ${plato.varianteNombre}: ${plato.notaVariante}`);
+  pasos.push("Fin de la receta. ¡Que aproveche!");
+  return { pasos, textoIngredientes, indicePaso };
+}
+
+function vozEspanol() {
+  const voces = speechSynthesis.getVoices();
+  return voces.find((v) => v.lang === "es-ES" && /google/i.test(v.name)) || voces.find((v) => v.lang === "es-ES") || voces.find((v) => v.lang?.startsWith("es"));
+}
+
+// Lee un texto; al terminar, si el control por voz está activo, vuelve a escuchar.
+function hablar(texto, alTerminar) {
+  pararEscucha();
+  speechSynthesis.cancel();
+  const frase = new SpeechSynthesisUtterance(texto);
+  frase.lang = "es-ES";
+  const voz = vozEspanol();
+  if (voz) frase.voice = voz;
+  frase.rate = 0.95;
+  frase.onend = () => {
+    alTerminar?.();
+    escucharEnUnMomento();
+  };
+  speechSynthesis.speak(frase);
+}
+
+function pintarPasoActual() {
+  document.getElementById("lector-texto").textContent = lector.pasos[lector.i];
+  document.getElementById("lector-paso").textContent = `${lector.i + 1} de ${lector.pasos.length}`;
+  document.getElementById("lector-anterior").disabled = lector.i === 0;
+  document.getElementById("lector-siguiente").disabled = lector.i === lector.pasos.length - 1;
+}
+
+function leerPasoActual() {
+  pintarPasoActual();
+  hablar(lector.pasos[lector.i]);
+}
+
+function irAPasoLector(i) {
+  lector.i = Math.min(lector.pasos.length - 1, Math.max(0, i));
+  leerPasoActual();
+}
+
+// Lee los ingredientes sin perder el paso en el que se estaba.
+function leerIngredientesLector() {
+  if (!lector.ingredientes) {
+    hablar("Esta receta no tiene ingredientes apuntados.");
+    return;
+  }
+  document.getElementById("lector-texto").textContent = lector.ingredientes;
+  hablar(lector.ingredientes, pintarPasoActual);
+}
+
+function abrirLector(plato) {
+  if (!plato) return;
+  if (!("speechSynthesis" in window)) {
+    showToast("Este navegador no puede leer en voz alta.", "error");
+    return;
+  }
+  const { pasos, textoIngredientes, indicePaso } = pasosParaLeer(plato);
+  Object.assign(lector, { pasos, i: 0, ingredientes: textoIngredientes, indicePaso });
+  document.getElementById("lector-titulo").textContent = plato.nombre;
+  document.getElementById("lector").hidden = false;
+  pantallaEncendida("lector", true); // que no se apague mientras se cocina
+  pintarVoz();
+  leerPasoActual();
+}
+
+function cerrarLector() {
+  pararEscucha();
+  speechSynthesis.cancel();
+  document.getElementById("lector").hidden = true;
+  pantallaEncendida("lector", false);
+}
+
+function initLector() {
+  if (!("speechSynthesis" in window)) return;
+  speechSynthesis.getVoices(); // en Chrome las voces se cargan la primera vez que se piden
+  document.getElementById("lector-cerrar").addEventListener("click", cerrarLector);
+  document.getElementById("lector-repetir").addEventListener("click", leerPasoActual);
+  document.getElementById("lector-anterior").addEventListener("click", () => irAPasoLector(lector.i - 1));
+  document.getElementById("lector-siguiente").addEventListener("click", () => irAPasoLector(lector.i + 1));
+  initControlPorVoz();
+}
+
+// ---------- control por voz del lector ----------
+
+const Reconocimiento = window.SpeechRecognition || window.webkitSpeechRecognition;
+const voz = {
+  activo: (() => {
+    try { return localStorage.getItem("fame-control-voz") === "1"; } catch (e) { return false; }
+  })(),
+  rec: null, // reconocimiento en marcha
+  reintento: null,
+};
+
+const NUMEROS = { uno: 1, un: 1, primero: 1, dos: 2, segundo: 2, tres: 3, tercero: 3, cuatro: 4, cuarto: 4, cinco: 5, quinto: 5, seis: 6, sexto: 6, siete: 7, septimo: 7, ocho: 8, octavo: 8, nueve: 9, noveno: 9, diez: 10, decimo: 10, once: 11, doce: 12, trece: 13, catorce: 14, quince: 15 };
+
+// Qué orden es una frase reconocida: { orden, paso? } o null.
+function interpretarOrden(frase) {
+  const t = (frase || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9ñ ]/g, " ");
+  const hay = (re) => re.test(t);
+  if (hay(/\b(para|parar|terminar|termina|stop|salir|cierra|cerrar|basta)\b/)) return { orden: "parar" };
+  if (hay(/\bingredientes?\b/)) return { orden: "ingredientes" };
+  const paso = t.match(/\bpaso (?:numero )?(\d+|[a-z]+)\b/);
+  if (paso) {
+    const n = Number(paso[1]) || NUMEROS[paso[1]];
+    if (n) return { orden: "paso", paso: n };
+  }
+  if (hay(/\b(anterior|atras|vuelve|volver|antes)\b/)) return { orden: "anterior" };
+  if (hay(/\b(repite|repetir|repiteme|otra vez|de nuevo|como|que has dicho|no te he oido)\b/)) return { orden: "repetir" };
+  if (hay(/\b(siguiente|sigue|seguir|vale|venga|adelante|continua|continuar|ok|okey|listo|hecho|ya)\b/)) return { orden: "siguiente" };
+  return null;
+}
+
+function ejecutarOrden({ orden, paso }) {
+  if (orden === "parar") return cerrarLector();
+  if (orden === "ingredientes") return leerIngredientesLector();
+  if (orden === "anterior") return irAPasoLector(lector.i - 1);
+  if (orden === "repetir") return leerPasoActual();
+  if (orden === "siguiente") return irAPasoLector(lector.i + 1);
+  if (orden === "paso") {
+    const i = lector.indicePaso[paso];
+    if (i == null) return hablar(`Esta receta no tiene paso ${paso}.`);
+    return irAPasoLector(i);
+  }
+}
+
+function mostrarOido(texto) {
+  document.getElementById("lector-oido").textContent = texto;
+}
+
+function pintarVoz() {
+  const btn = document.getElementById("lector-voz");
+  btn.classList.toggle("activo", voz.activo);
+  btn.title = voz.activo ? "Control por voz activado (pulsa para desactivar)" : "Control por voz";
+  document.getElementById("lector-oido").hidden = !voz.activo;
+  if (voz.activo) mostrarOido("Di «siguiente», «anterior», «repite», «ingredientes», «paso 3» o «para».");
+}
+
+function pararEscucha() {
+  clearTimeout(voz.reintento);
+  if (voz.rec) {
+    const rec = voz.rec;
+    voz.rec = null;
+    rec.onend = null;
+    rec.abort();
+  }
+}
+
+function escucharEnUnMomento(ms = 250) {
+  clearTimeout(voz.reintento);
+  voz.reintento = setTimeout(escuchar, ms);
+}
+
+// Escucha una frase; al acabar (con o sin orden) vuelve a escuchar mientras
+// el lector siga abierto y no esté hablando.
+function escuchar() {
+  if (!voz.activo || voz.rec || document.getElementById("lector").hidden) return;
+  if (speechSynthesis.speaking) return escucharEnUnMomento(400);
+  const rec = new Reconocimiento();
+  rec.lang = "es-ES";
+  rec.interimResults = false;
+  rec.maxAlternatives = 3;
+  rec.continuous = false;
+  rec.onresult = (e) => {
+    const alternativas = [...e.results[0]].map((a) => a.transcript);
+    const orden = alternativas.map(interpretarOrden).find(Boolean);
+    mostrarOido(orden ? `Has dicho: «${alternativas[0]}»` : `No te he entendido: «${alternativas[0]}»`);
+    if (orden) ejecutarOrden(orden);
+  };
+  rec.onerror = (e) => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+      desactivarVoz("Sin permiso para usar el micrófono. Actívalo en los ajustes de Chrome para esta web.");
+    } else if (e.error === "network") {
+      desactivarVoz("El control por voz necesita conexión a internet.");
+    }
+    // "no-speech", "aborted", "no-match": se vuelve a escuchar al terminar.
+  };
+  rec.onend = () => {
+    if (voz.rec === rec) voz.rec = null;
+    escucharEnUnMomento();
+  };
+  voz.rec = rec;
+  mostrarOido(document.getElementById("lector-oido").textContent.startsWith("Has dicho") ? document.getElementById("lector-oido").textContent : "Escuchando…");
+  try {
+    rec.start();
+  } catch (e) {
+    voz.rec = null;
+    escucharEnUnMomento(800);
+  }
+}
+
+function desactivarVoz(motivo) {
+  voz.activo = false;
+  try { localStorage.setItem("fame-control-voz", "0"); } catch (e) {}
+  pararEscucha();
+  pintarVoz();
+  if (motivo) showToast(motivo, "error");
+}
+
+function initControlPorVoz() {
+  const btn = document.getElementById("lector-voz");
+  if (!Reconocimiento) return; // el botón se queda oculto
+  btn.hidden = false;
+  btn.addEventListener("click", () => {
+    if (voz.activo) return desactivarVoz();
+    voz.activo = true;
+    try { localStorage.setItem("fame-control-voz", "1"); } catch (e) {}
+    pintarVoz();
+    escucharEnUnMomento(0);
+  });
+}
+
+// ---------- mantener la pantalla encendida ----------
+//
+// Con el botón de la cabecera (hasta volver a pulsarlo o cerrar la app) y,
+// solo mientras dura, al leer una receta en voz alta. El sistema suelta el
+// bloqueo cuando la app pasa a segundo plano; se vuelve a pedir al volver.
+
+const pantalla = { motivos: new Set(), bloqueo: null };
+
+function pantallaEncendida(motivo, activar) {
+  if (activar) pantalla.motivos.add(motivo);
+  else pantalla.motivos.delete(motivo);
+  actualizarPantallaEncendida();
+}
+
+async function actualizarPantallaEncendida() {
+  const quiere = pantalla.motivos.size > 0 && document.visibilityState === "visible";
+  if (quiere && !pantalla.bloqueo && "wakeLock" in navigator) {
+    try {
+      pantalla.bloqueo = await navigator.wakeLock.request("screen");
+      pantalla.bloqueo.addEventListener("release", () => (pantalla.bloqueo = null));
+    } catch (e) {
+      if (pantalla.motivos.has("boton")) showToast(`No se ha podido mantener la pantalla encendida: ${e.message}`, "error");
+      pantalla.motivos.delete("boton");
+    }
+  } else if (!quiere && pantalla.bloqueo) {
+    await pantalla.bloqueo.release().catch(() => {});
+    pantalla.bloqueo = null;
+  }
+  const btn = document.getElementById("btn-pantalla");
+  const activo = pantalla.motivos.has("boton");
+  btn.classList.toggle("activo", activo);
+  btn.title = activo ? "Pantalla siempre encendida (pulsa para desactivar)" : "Mantener la pantalla encendida";
+}
+
+function initPantallaEncendida() {
+  const btn = document.getElementById("btn-pantalla");
+  if (!("wakeLock" in navigator)) return; // el botón se queda oculto
+  btn.hidden = false;
+  btn.addEventListener("click", () => {
+    const activar = !pantalla.motivos.has("boton");
+    pantallaEncendida("boton", activar);
+    showToast(activar ? "La pantalla no se apagará sola mientras Fame esté abierta." : "La pantalla vuelve a apagarse sola.", "info");
+  });
+  document.addEventListener("visibilitychange", actualizarPantallaEncendida);
 }
 
 function cargarPlatoEnForm(plato) {
@@ -3033,6 +3383,9 @@ document.addEventListener("DOMContentLoaded", () => {
   initNavegadorSemanas();
   initDeslizarDias();
   initDeslizarPantallas();
+  initCompartir();
+  initLector();
+  initPantallaEncendida();
   initPaneles();
   initReceta();
   initTiendaOnline();
