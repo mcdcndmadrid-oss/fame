@@ -1171,9 +1171,37 @@ details[open] > summary::after { transform: rotate(-135deg); }
 .menu-dia.es-hoy .menu-dia-nombre { color: var(--accent); }
 
 /* ---------- Fotos de recetas ---------- */
-.plato-miniatura { width: 2.8rem; height: 2.8rem; border-radius: 10px; object-fit: cover; flex-shrink: 0; background: var(--card-2); }
 .receta-modal-foto { display: block; width: 100%; max-height: 14rem; object-fit: cover; border-radius: var(--radius-sm); margin-bottom: 0.9rem; background: var(--card-2); }
-.receta-foto { display: block; width: 100%; max-height: 12rem; object-fit: cover; border-radius: var(--radius-sm); margin-top: 0.9rem; background: var(--card-2); }
+.receta-foto { display: block; width: 100%; max-height: 14rem; object-fit: cover; border-radius: var(--radius-sm); margin-top: 0.9rem; background: var(--card-2); }
+
+/* ---------- Leer en voz alta, compartir y pantalla encendida ---------- */
+.receta-acciones { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 1rem; }
+.compartir-opciones { display: flex; gap: 0.6rem; margin: 0.8rem 0 1rem; }
+.compartir-opciones a { flex: 1; text-decoration: none; }
+.btn-pantalla.activo { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
+.lector {
+  position: fixed;
+  left: 50%;
+  bottom: 1rem;
+  z-index: 260;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 1.5rem));
+  padding: 0.9rem 1rem 1rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+}
+.lector-cabecera { display: flex; align-items: center; gap: 0.6rem; }
+.lector-titulo { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); }
+.lector-texto { margin: 0.7rem 0 0.9rem; font-size: 1.15rem; line-height: 1.5; max-height: 40vh; overflow-y: auto; }
+.lector-voz.activo { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
+.lector-oido { margin: -0.4rem 0 0.8rem; font-size: 0.82rem; }
+.lector-botones { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 0.5rem; }
+.lector-botones button { justify-content: center; padding-inline: 0.4rem; }
+@media (max-width: 760px) {
+  .lector { bottom: calc(var(--nav-h) + 0.6rem + env(safe-area-inset-bottom)); }
+}
 .foto-receta-editor { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
 .plato-foto-preview { width: 7rem; height: 5.2rem; object-fit: cover; border-radius: var(--radius-sm); background: var(--card-2); }
 .foto-receta-botones { display: flex; gap: 0.4rem; flex-wrap: wrap; }
